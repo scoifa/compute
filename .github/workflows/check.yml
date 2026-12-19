@@ -1,0 +1,38 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          enable_kvm: false
+          set_as_trusted_user: false
+      - name: Run Go checks and ARM64 build
+        run: |
+          nix develop --no-update-lock-file --command bash -euo pipefail -c '
+            test -z "$(gofmt -l cmd internal)"
+            go vet ./...
+            go test -race ./...
+            mkdir -p "$RUNNER_TEMP/arm64"
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/arm64/" ./cmd/...
+          '
+      - name: Verify packaging and rehearse the distributed job
+        run: |
+          nix fmt
+          git diff --exit-code
+          nix flake check --all-systems --no-build --no-update-lock-file
+          nix build --no-update-lock-file
+          nix develop --no-update-lock-file --command python3 integration/run.py --bin-dir "$PWD/result/bin"
