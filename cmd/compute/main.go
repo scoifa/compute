@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"path"
+	"syscall"
+
+	"github.com/scoifa/compute/internal/api"
+	"github.com/scoifa/compute/internal/store"
+	"github.com/scoifa/compute/internal/work"
+	"github.com/scoifa/compute/internal/worker"
+)
+
+const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
+  issue worker|submitter|reader    issue one credential (JSON, includes secret)
+  revoke PRINCIPAL_ID
+  nodes                            enrolled worker status (operators)
+  metrics                          aggregate metrics (operators/readers)
+  submit [--width N --height N --iterations N --rows N]
+  jobs
+  status JOB
+  cancel JOB
+  delete JOB                       remove terminal job history and result
+  download JOB FILE                write a new PNG file
+  local [--width N --height N --iterations N --rows N] FILE
+  worker pause|resume|status STATE_DIRECTORY
+`
+
+func main() {
+	syscall.Umask(0077)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+func run(ctx context.Context, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("compute", flag.ContinueOnError)
+	flags.SetOutput(out)
+	flags.Usage = func() { fmt.Fprint(out, usage) }
+	base := flags.String("url", "https://localhost:8443", "HTTPS coordinator")
+	ca := flags.String("ca", "", "CA certificate")
+	tokenFile := flags.String("token", "", "credential file")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	args = flags.Args()
+	if len(args) == 0 {
+		flags.Usage()
+		return nil
+	}
+	command, rest := args[0], args[1:]
+	emit := func(v any) error { e := json.NewEncoder(out); e.SetIndent("", "  "); return e.Encode(v) }
+	if command == "worker" {
+		if len(rest) != 2 {
+			return fmt.Errorf("use compute worker pause|resume|status STATE_DIRECTORY")
+		}
+		switch rest[0] {
+		case "pause", "resume":
+			return worker.SetPaused(rest[1], rest[0] == "pause")
+		case "status":
+			return emit(map[string]bool{"paused": worker.Paused(rest[1])})
+		default:
+			return fmt.Errorf("unknown worker control")
+		}
+	}
+	var spec work.Spec
+	if command == "submit" || command == "local" {
+		f := flag.NewFlagSet(command, flag.ContinueOnError)
+		f.SetOutput(out)
+		f.IntVar(&spec.Width, "width", 1024, "image width")
+		f.IntVar(&spec.Height, "height", 768, "image height")
+		f.IntVar(&spec.Iterations, "iterations", 2048, "iteration bound")
+		f.IntVar(&spec.Rows, "rows", 32, "rows per tile")
+		spec.Kind = work.Kind
+		if err := f.Parse(rest); err != nil {
+			return err
+		}
+		if err := spec.Validate(); err != nil {
+			return err
+		}
+		rest = f.Args()
+		if command == "local" {
+			if len(rest) != 1 {
+				return fmt.Errorf("local requires an output path")
+			}
+			var pixels []byte
+			for y := 0; y < spec.Height; y += spec.Rows {
+				p, err := work.Render(ctx, work.Tile{Spec: spec, Start: y, End: min(y+spec.Rows, spec.Height)})
+				if err != nil {
+					return err
+				}
+				pixels = append(pixels, p...)
+			}
+			return pngFile(rest[0], store.Result{Spec: spec, Pixels: pixels})
+		}
+	}
+	token, err := api.Token(*tokenFile)
+	if err != nil {
+		return fmt.Errorf("read --token: %w", err)
+	}
+	c, err := api.NewClient(*base, token, *ca)
+	if err != nil {
+		return err
+	}
+	call := func(method, p string, in, v any) error { return c.Call(ctx, method, p, in, v) }
+	count := map[string]int{"issue": 1, "revoke": 1, "nodes": 0, "metrics": 0, "submit": 0, "jobs": 0, "status": 1, "cancel": 1, "delete": 1, "download": 2}
+	n, ok := count[command]
+	if !ok || len(rest) != n {
+		return fmt.Errorf("invalid command or arguments; use compute --help")
+	}
+	var job string
+	if n > 0 && command != "issue" {
+		first := rest[0]
+		if len(first) != 26 || path.Clean(first) != first {
+			return fmt.Errorf("invalid identifier")
+		}
+		for _, ch := range first {
+			if !(ch >= 'A' && ch <= 'Z' || ch >= '2' && ch <= '7') {
+				return fmt.Errorf("invalid identifier")
+			}
+		}
+		job = "/v1/jobs/" + first
+	}
+	var result any
+	method, endpoint := http.MethodGet, ""
+	var body any
+	switch command {
+	case "issue":
+		method, endpoint, body, result = http.MethodPost, "/v1/credentials", map[string]string{"role": rest[0]}, &store.Credential{}
+	case "revoke":
+		return call(http.MethodDelete, "/v1/credentials/"+rest[0], nil, nil)
+	case "nodes":
+		endpoint, result = "/v1/nodes", &[]store.Node{}
+	case "metrics":
+		endpoint, result = "/v1/metrics", &store.Metrics{}
+	case "jobs":
+		endpoint, result = "/v1/jobs", &[]store.Job{}
+	case "submit":
+		method, endpoint, body, result = http.MethodPost, "/v1/jobs", spec, &map[string]string{}
+	case "status":
+		endpoint, result = job, &store.Job{}
+	case "cancel":
+		return call(http.MethodPost, job+"/cancel", nil, nil)
+	case "delete":
+		return call(http.MethodDelete, job, nil, nil)
+	case "download":
+		var p store.Result
+		if err := call(http.MethodGet, job+"/result", nil, &p); err != nil {
+			return err
+		}
+		return pngFile(rest[1], p)
+	}
+	if err := call(method, endpoint, body, result); err != nil {
+		return err
+	}
+	return emit(result)
+}
+
+func pngFile(path string, r store.Result) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	err = errors.Join(work.PNG(f, r.Spec, r.Pixels), f.Close())
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
+}
