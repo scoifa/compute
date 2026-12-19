@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestLocalPauseInvalidatesScopeBeforeResume(t *testing.T) {
@@ -33,7 +34,7 @@ func TestLocalPauseInvalidatesScopeBeforeResume(t *testing.T) {
 }
 
 func TestRejectCapacityBeforeOpeningWorkerState(t *testing.T) {
-	opt := Options{State: t.TempDir(), Slots: 1, MemoryMiB: 1}
+	opt := Options{State: t.TempDir(), Slots: 1, MemoryMiB: 1, Poll: 500 * time.Millisecond}
 	if err := Run(t.Context(), nil, opt); err == nil {
 		t.Fatal("accepted an inadequate local memory limit")
 	}

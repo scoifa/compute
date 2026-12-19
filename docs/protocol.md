@@ -14,7 +14,7 @@ Use a verified HTTPS origin, with a private CA file for an approved test deploym
 | Submitter | `POST /v1/jobs/{id}/cancel`, `DELETE /v1/jobs/{id}` | Cancel an active job or remove a terminal job from that principal's history. |
 | Submitter | `GET /v1/jobs/{id}/result` | Fetch the completed pixel buffer and spec. The CLI encodes PNG locally. |
 
-Each workload is a rectangular image split into aligned row intervals. A slot represents one CPU tile budget on Linux AMD64 or ARM64. Claims rotate between jobs by last dispatch sequence. The MVP has global active and retained job caps, with fairness per job. Per-student quotas are future policy.
+Each workload is a rectangular image split into aligned row intervals. Version 1 defines coordinates and iterations with signed fixed-point arithmetic for consistent pixel values across CPU architectures. A slot represents one CPU tile budget on Linux AMD64 or ARM64. Claims rotate between jobs by last dispatch sequence. The MVP has global active and retained job caps, with fairness per job. Per-student quotas are future policy.
 
 ```text
 queued -> leased -> running -> completed

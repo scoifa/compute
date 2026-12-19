@@ -4,14 +4,14 @@ Measured on one Linux AMD64 workstation (Intel Core i7-13620H), using the pinned
 
 | Measurement | Observed |
 | --- | ---: |
-| One local CLI process, including PNG write | 2.212 s |
-| Two workers, submit through PNG download | 3.958 s |
-| Worker loss and coordinator restart, submit through download | 9.652 s |
-| Median authenticated lease dispatch round trip | 3.943 ms |
+| One local CLI process, including PNG write | 3.165 s |
+| Two workers, submit through PNG download | 4.328 s |
+| Worker loss and coordinator restart, submit through download | 10.304 s |
+| Median authenticated lease dispatch round trip | 3.293 ms |
 
 The dispatch timing is the median of 20 warmed HTTPS requests on a reused connection. Each request allocated one tiny queued tile. It includes HTTP, authentication, the SQLite transaction and response decoding. It does not measure pure scheduler CPU time.
 
-The normal job assigned 16 completed tiles to each worker. For recovery, the test stopped a worker while its tile beginning at row 256 was marked running, killed it, restarted the coordinator against the same SQLite database and resumed the surviving worker. The job finished with 33 attempts for 32 tiles. The old attempt returned HTTP 409. The accepted attempt returned 204 when retried with the same bytes and rejected changed bytes. Normal, interrupted and local runs produced identical PNG bytes.
+The normal job assigned 16 completed tiles to each worker. For recovery, the test stopped a worker while its tile beginning at row 256 was marked running, killed it, restarted the coordinator against the same SQLite database and resumed the surviving worker. The job finished with 33 attempts for 32 tiles. The old attempt returned HTTP 409. The accepted attempt returned 204 when retried with the same bytes and rejected changed bytes. Normal, interrupted and local runs produced identical PNG bytes. The renderer uses fixed-point arithmetic, and separate AMD64 and emulated ARM64 local renders matched byte for byte.
 
 The ARM64 Nix cross-built coordinator also completed the full rehearsal under local ARM64 emulation with AMD64 workers. ARM64 emulation and loopback timings do not establish Raspberry Pi throughput, remote network performance, or a speedup. This small workload was faster as a local process in the reported run.
 

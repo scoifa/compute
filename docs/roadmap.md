@@ -17,7 +17,7 @@ Separate artifact storage once workloads outgrow the small pilot result limit. U
 
 ## Student desktop experience
 
-Build a small UI around the existing worker and its local stop mechanism. Evaluate Wails or another lightweight desktop wrapper once Linux controls and the daemon interface are stable. Use local IPC with user-scoped filesystem permissions. Show machine capabilities, chosen limits, availability, the current reviewed task, its approximate resource use, and the state of the worker credential. Keep pause, resume and stop offline-capable. Add availability schedules and GPU controls only once the underlying policies are tested. Include credential revocation, local deletion and clean uninstall. Evaluate accessibility and collect no always-on device information beyond the volunteer agreement.
+Build a small UI around the existing worker and its local stop mechanism. Evaluate Wails or another lightweight desktop wrapper once Linux controls and the daemon interface are stable. Use local IPC with user-scoped filesystem permissions. Show machine capabilities, chosen limits, availability, the current reviewed task, its approximate resource use, and the state of the worker credential. Keep pause, resume and stop offline-capable. Availability extensions can feed the existing local worker gate. For scheduled, idle, battery and thermal policies, default to unavailable when the required sensor or permission is missing. Add schedules and GPU controls only after testing those policies. Include credential revocation, local deletion and clean uninstall. Evaluate accessibility and collect no always-on device information beyond the volunteer agreement.
 
 ## Read-only Shaky integration
 

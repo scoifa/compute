@@ -54,19 +54,26 @@ func Render(ctx context.Context, t Tile) ([]byte, error) {
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}
+	// Fixed-point coordinates and iteration make the pixel values independent
+	// of floating-point fusion differences across supported architectures.
+	const scale int64 = 1 << 24
 	pixels := make([]byte, t.Spec.Width*(t.End-t.Start))
 	for y := t.Start; y < t.End; y++ {
+		ci := -5*scale/4 + int64(y)*5*scale/(2*int64(t.Spec.Height))
 		for x := 0; x < t.Spec.Width; x++ {
 			// Cancellation is checked per pixel. Each pixel has a fixed iteration cap.
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			cr := -2.1 + float64(x)*3.1/float64(t.Spec.Width)
-			ci := -1.25 + float64(y)*2.5/float64(t.Spec.Height)
-			var zr, zi float64
+			cr := -21*scale/10 + int64(x)*31*scale/(10*int64(t.Spec.Width))
+			var zr, zi int64
 			n := 0
-			for n < t.Spec.Iterations && zr*zr+zi*zi <= 4 {
-				zr, zi = zr*zr-zi*zi+cr, 2*zr*zi+ci
+			for n < t.Spec.Iterations {
+				zr2, zi2 := zr*zr, zi*zi
+				if zr2+zi2 > 4*scale*scale {
+					break
+				}
+				zr, zi = (zr2-zi2)/scale+cr, 2*zr*zi/scale+ci
 				n++
 			}
 			if n < t.Spec.Iterations {
