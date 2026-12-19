@@ -1,0 +1,7 @@
+/result*
+/bin/
+*.db
+*.db-*
+*.pem
+*.token
+*.png
