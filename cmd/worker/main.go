@@ -1,0 +1,59 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"runtime"
+	"runtime/debug"
+	"syscall"
+	"time"
+
+	"github.com/scoifa/compute/internal/api"
+	"github.com/scoifa/compute/internal/worker"
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	if err := run(); err != nil {
+		slog.Error("worker stopped", "error", err)
+		os.Exit(1)
+	}
+}
+func run() error {
+	base := flag.String("url", "https://localhost:8443", "coordinator origin")
+	ca := flag.String("ca", "", "optional CA certificate file")
+	tokenFile := flag.String("token", "", "worker credential file")
+	state := flag.String("state", ".compute-worker", "private local control directory")
+	cpu := flag.Int("cpu", 1, "maximum CPU parallelism in cores")
+	concurrent := flag.Int("concurrency", 1, "maximum active tiles")
+	memory := flag.Int("memory", 64, "built-in workload memory budget in MiB")
+	policy := flag.String("policy", "manual", "availability policy (manual)")
+	poll := flag.Duration("poll", 500*time.Millisecond, "heartbeat interval, 100ms–1s")
+	flag.Parse()
+	if *policy != "manual" {
+		return fmt.Errorf("unsupported availability policy %q", *policy)
+	}
+	if flag.NArg() != 0 || *cpu < 1 || *cpu > runtime.GOMAXPROCS(0) || *concurrent < 1 ||
+		*concurrent > *cpu || *concurrent > 16 || *memory < 32**concurrent || *memory > 1024*1024 || *tokenFile == "" {
+		return fmt.Errorf("invalid CPU, memory, concurrency or credential settings")
+	}
+	syscall.Umask(0077)
+	runtime.GOMAXPROCS(*cpu)
+	debug.SetMemoryLimit(int64(*memory) << 20)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	token, err := api.Token(*tokenFile)
+	if err != nil {
+		return err
+	}
+	c, err := api.NewClient(*base, token, *ca)
+	if err != nil {
+		return err
+	}
+	slog.Info("worker starting", "cpu", *cpu, "concurrency", *concurrent, "memory_budget_mib", *memory)
+	return worker.Run(ctx, c, worker.Options{State: *state, Slots: *concurrent, MemoryMiB: *memory, Poll: *poll})
+}
