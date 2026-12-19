@@ -88,8 +88,7 @@ func Open(ctx context.Context, path string, lease time.Duration) (*Store, error)
 	return s, nil
 }
 
-func (s *Store) Close() error                 { return s.db.Close() }
-func (s *Store) LeaseDuration() time.Duration { return s.lease }
+func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) tx(ctx context.Context, f func(*sql.Tx) error) error {
 	t, err := s.db.BeginTx(ctx, nil)
