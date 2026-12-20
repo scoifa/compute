@@ -45,15 +45,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  reports:
+  codecov:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: check
     permissions:
       contents: read
       id-token: write
-    uses: scoifa/.github/.github/workflows/report.yml@f075da534eddbd2a613707e5104d6f4d999461cd
+    uses: scoifa/.github/.github/workflows/report.yml@169d75e3d65fb8c169225e9b5c21d1c9cd3b7f03
+    with:
+      coverage-files: '{"flags": [{"name": "go", "file": "go.out"}]}'
+
+  sonar:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SONAR_CI_ENABLED == 'true'
+    needs: check
+    uses: scoifa/.github/.github/workflows/sonar.yml@169d75e3d65fb8c169225e9b5c21d1c9cd3b7f03
     with:
       coverage: true
-      coverage-files: '{"flags": [{"name": "go", "file": "go.out"}]}'
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
