@@ -181,6 +181,10 @@ func (h *Handler) route(roles string, fn func(http.ResponseWriter, *http.Request
 			problem(w, 404, "not found")
 		case errors.Is(err, store.ErrConflict):
 			problem(w, 409, "operation conflicts with current state")
+		case errors.Is(err, store.ErrActiveCapacity):
+			problem(w, 429, "active queue full; retry after active jobs finish")
+		case errors.Is(err, store.ErrHistoryCapacity):
+			problem(w, 429, "retained job history full; delete your terminal jobs or contact the operator")
 		case errors.Is(err, store.ErrCapacity):
 			problem(w, 429, "capacity reached")
 		default:

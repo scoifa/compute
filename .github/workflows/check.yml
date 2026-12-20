@@ -37,6 +37,8 @@ jobs:
           nix flake check --all-systems --no-build --no-update-lock-file
           nix build --no-update-lock-file
           nix develop --no-update-lock-file --command python3 integration/run.py --bin-dir "$PWD/result/bin"
+          nix develop --no-update-lock-file --command python3 -m unittest discover -s integration
+          nix develop --no-update-lock-file --command python3 integration/status.py --bin-dir "$PWD/result/bin"
       - name: Keep test coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
