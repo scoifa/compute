@@ -1,0 +1,16 @@
+name: Engineering quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    uses: scoifa/.github/.github/workflows/quality.yml@66bf2196a732f232cd62babb68baabdc8d5d27e9
+    with:
+      dependency-review: true
+      go-modules: '["."]'

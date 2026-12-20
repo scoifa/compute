@@ -22,13 +22,14 @@ jobs:
           set_as_trusted_user: false
       - name: Run Go checks and ARM64 build
         run: |
-          nix develop --no-update-lock-file --command bash -euo pipefail -c '
+          nix develop --no-update-lock-file --command bash -euo pipefail -s <<'CHECK'
             test -z "$(gofmt -l cmd internal)"
             go vet ./...
-            go test -race ./...
+            mkdir -p "$RUNNER_TEMP/coverage"
+            go test -race -covermode=atomic -coverprofile="$RUNNER_TEMP/coverage/go.out" ./...
             mkdir -p "$RUNNER_TEMP/arm64"
             CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/arm64/" ./cmd/...
-          '
+          CHECK
       - name: Verify packaging and rehearse the distributed job
         run: |
           nix fmt
@@ -36,3 +37,29 @@ jobs:
           nix flake check --all-systems --no-build --no-update-lock-file
           nix build --no-update-lock-file
           nix develop --no-update-lock-file --command python3 integration/run.py --bin-dir "$PWD/result/bin"
+      - name: Keep test coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/coverage/
+          if-no-files-found: error
+          retention-days: 7
+
+  codecov:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    permissions:
+      contents: read
+      id-token: write
+    uses: scoifa/.github/.github/workflows/report.yml@169d75e3d65fb8c169225e9b5c21d1c9cd3b7f03
+    with:
+      coverage-files: '{"flags": [{"name": "go", "file": "go.out"}]}'
+
+  sonar:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SONAR_CI_ENABLED == 'true'
+    needs: check
+    uses: scoifa/.github/.github/workflows/sonar.yml@169d75e3d65fb8c169225e9b5c21d1c9cd3b7f03
+    with:
+      coverage: true
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

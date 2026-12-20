@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: chill
+  auto_review:
+    enabled: false
+    auto_incremental_review: false
+    drafts: false
+  auto_approvals:
+    enabled: false
+  high_level_summary: false
+  path_instructions:
+  - path: '**/*'
+    instructions: Check credential scopes, worker and submitter isolation, resource limits, task
+      lease and attempt invariants, worker failure, cancellation, replay protection, persistence,
+      and rescheduling tests. Report actionable findings with their consequences and relevant
+      tests. Skip stylistic preferences, broad rewrites and speculative abstractions.
