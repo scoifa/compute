@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   security:
-    uses: scoifa/.github/.github/workflows/quality.yml@f075da534eddbd2a613707e5104d6f4d999461cd
+    uses: scoifa/.github/.github/workflows/quality.yml@66bf2196a732f232cd62babb68baabdc8d5d27e9
     with:
       dependency-review: true
       go-modules: '["."]'
