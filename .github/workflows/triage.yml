@@ -1,0 +1,13 @@
+name: Triage pull requests
+
+# This workflow handles GitHub metadata only. Never check out the PR or execute its code here.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] Metadata only via the pinned reusable workflow.
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  triage:
+    uses: scoifa/.github/.github/workflows/labels.yml@f075da534eddbd2a613707e5104d6f4d999461cd
