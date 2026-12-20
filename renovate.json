@@ -1,6 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
-  ]
+    "github>scoifa/.github:renovate-base"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "gomod",
+    "nix"
+  ],
+  "nix": {
+    "enabled": true
+  }
 }
