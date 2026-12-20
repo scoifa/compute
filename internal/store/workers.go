@@ -199,15 +199,17 @@ func (s *Store) Nodes(ctx context.Context) ([]Node, error) {
 }
 
 type Metrics struct {
-	Workers      int `json:"workers_available"`
-	ActiveJobs   int `json:"jobs_active"`
-	QueuedTiles  int `json:"tiles_queued"`
-	RunningTiles int `json:"tiles_running"`
+	ObservedAt   time.Time `json:"observed_at"`
+	Workers      int       `json:"workers_available"`
+	ActiveJobs   int       `json:"jobs_active"`
+	QueuedTiles  int       `json:"tiles_queued"`
+	RunningTiles int       `json:"tiles_running"`
 }
 
 func (s *Store) Metrics(ctx context.Context) (Metrics, error) {
-	now := s.now().UnixMilli()
-	var m Metrics
+	observed := s.now().UTC()
+	now := observed.UnixMilli()
+	m := Metrics{ObservedAt: observed}
 	err := s.db.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM workers w JOIN principals p ON w.id=p.id WHERE p.revoked=0 AND w.available=1 AND w.seen>?),
 		(SELECT count(*) FROM jobs WHERE state='active'),
