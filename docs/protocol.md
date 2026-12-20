@@ -4,19 +4,15 @@ Use a verified HTTPS origin, with a private CA file for an approved test deploym
 
 | Scope | Request | Effect |
 | --- | --- | --- |
-| Unauthenticated | `GET /healthz`, `HEAD /healthz` | Basic database readiness. |
+| Unauthenticated | `GET /healthz` | Basic database readiness. |
 | Administrator | `POST /v1/credentials`, `DELETE /v1/credentials/{id}` | Issue a worker, submitter or aggregate-reader credential, or revoke it. Issue returns the secret once. |
 | Administrator | `GET /v1/nodes` | Worker identifiers, architecture, capacity, availability and last heartbeat. |
-| Administrator or reader | `GET /v1/metrics` | Aggregate available workers, active jobs, queued and leased/running tiles, and coordinator observation time (`observed_at`, UTC RFC 3339). |
+| Administrator or reader | `GET /v1/metrics` | Aggregate available workers, active jobs, queued and leased/running tiles. |
 | Worker | `POST /v1/work/sync` | Register capabilities and availability, renew only listed valid attempts, release omitted attempts, and claim available slots. |
 | Worker | `PUT /v1/work/attempts/{id}` | Submit raw grayscale tile bytes encoded as JSON base64. The server checks identity, attempt, deadline, job state and pixel shape. |
 | Submitter | `POST /v1/jobs`, `GET /v1/jobs`, `GET /v1/jobs/{id}` | Submit a bounded Mandelbrot spec and see that principal's history. |
 | Submitter | `POST /v1/jobs/{id}/cancel`, `DELETE /v1/jobs/{id}` | Cancel an active job or remove a terminal job from that principal's history. |
 | Submitter | `GET /v1/jobs/{id}/result` | Fetch the completed pixel buffer and spec. The CLI encodes PNG locally. |
-
-`GET /healthz` returns only `{"status":"ok"}` with HTTP 200 when the datastore is available, or HTTP 503 when it is unavailable. `HEAD` has the same status and no response body. Both are unauthenticated and send `Cache-Control: no-store`; metrics and node details still require credentials.
-
-The reader metrics response contains exactly `workers_available`, `jobs_active`, `tiles_queued`, `tiles_running` and `observed_at`. Availability uses the coordinator clock: a worker is available only while its last heartbeat is strictly newer than one lease ago and it is neither paused nor revoked. The timestamp records observation time, not a guarantee about later service availability.
 
 Each workload is a rectangular image split into aligned row intervals. Version 1 defines coordinates and iterations with signed fixed-point arithmetic for consistent pixel values across CPU architectures. A slot represents one CPU tile budget on Linux AMD64 or ARM64. Claims rotate between jobs by last dispatch sequence. The MVP has global active and retained job caps, with fairness per job. Per-student quotas are future policy.
 
@@ -33,4 +29,4 @@ SQLite serializes the result, expiry and cancellation decisions. Completed resul
 
 On restart, the coordinator opens the same database and sweeps expired leases. Unexpired leases can still be renewed or completed by their owner, subject to the original deadline. Keep clock synchronization working on the coordinator. Hard preemption currently restarts a tile. The renderer uses small independent tiles as its recovery unit.
 
-Invalid requests return HTTP 400, missing and inactive credentials return 401 or 403, missing owner-visible resources return 404, and state or lease conflicts return 409. Queue and history limits both return 429 with distinct actionable errors: `active queue full` means retry after active jobs finish; `retained job history full` means delete your terminal history or contact the operator. If both limits are reached, the active-queue error takes precedence. These global diagnostics expose no other owner's job identifiers, counts or state. Clients must not treat a lost submission response as proof a job was never created. Use `compute jobs` before submitting again.
+Invalid requests return HTTP 400, missing and inactive credentials return 401 or 403, missing owner-visible resources return 404, and state or lease conflicts return 409. Queue and history limits return 429. Clients must not treat a lost submission response as proof a job was never created. Use `compute jobs` before submitting again.

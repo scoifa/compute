@@ -29,13 +29,11 @@ const (
 )
 
 var (
-	ErrNotFound        = errors.New("resource not found")
-	ErrDenied          = errors.New("credential is inactive")
-	ErrConflict        = errors.New("operation conflicts with current state")
-	ErrCapacity        = errors.New("capacity reached")
-	ErrInput           = errors.New("invalid request")
-	ErrActiveCapacity  = fmt.Errorf("%w: active queue full", ErrCapacity)
-	ErrHistoryCapacity = fmt.Errorf("%w: retained job history full", ErrCapacity)
+	ErrNotFound = errors.New("resource not found")
+	ErrDenied   = errors.New("credential is inactive")
+	ErrConflict = errors.New("operation conflicts with current state")
+	ErrCapacity = errors.New("capacity reached")
+	ErrInput    = errors.New("invalid request")
 )
 
 type Principal struct {
@@ -208,11 +206,8 @@ func (s *Store) Submit(ctx context.Context, owner string, spec work.Spec) (strin
 		if err := t.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(state='active'),0) FROM jobs").Scan(&n, &active); err != nil {
 			return err
 		}
-		if active >= MaxActive {
-			return ErrActiveCapacity
-		}
-		if n >= MaxJobs {
-			return ErrHistoryCapacity
+		if active >= MaxActive || n >= MaxJobs {
+			return ErrCapacity
 		}
 		if _, err := t.ExecContext(ctx, `INSERT INTO jobs(id,owner,kind,width,height,iterations,rows,state,created)
 			VALUES(?,?,?,?,?,?,?,'active',?)`, id, owner, spec.Kind, spec.Width, spec.Height, spec.Iterations, spec.Rows, s.now().UnixMilli()); err != nil {

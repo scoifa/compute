@@ -5,4 +5,3 @@
 *.pem
 *.token
 *.png
-__pycache__/

@@ -50,7 +50,7 @@ run_compute status "$job_id"
 run_compute download "$job_id" result.png
 ```
 
-Use `cancel JOB` to stop an active job and `delete JOB` to remove a terminal job from the database. The CLI emits JSON for results and progress. A separate `reader` credential can query aggregated `metrics`. `nodes` is operator-only. The [Shaky status rehearsal](shaky-status.md) exercises an aggregate-only reader surface, failures and credential rotation locally before requesting a guild trial. Use `revoke PRINCIPAL_ID` with an administrator credential before replacing a worker secret. Restart that worker with the replacement token.
+Use `cancel JOB` to stop an active job and `delete JOB` to remove a terminal job from the database. The CLI emits JSON for results and progress. A separate `reader` credential can query aggregated `metrics`. `nodes` is operator-only. Use `revoke PRINCIPAL_ID` with an administrator credential before replacing a worker secret. Restart that worker with the replacement token.
 
 ## Recovery, upgrade and rollback
 
@@ -65,6 +65,5 @@ Use `cancel JOB` to stop an active job and `delete JOB` to remove a terminal job
 | Worker cannot enroll | Check credential scope, revocation, worker state path and local settings. |
 | Jobs stay active with queued tiles | Check availability and heartbeat age with the operator node list, then check local pause and limits. |
 | Results get HTTP 409 | The attempt was replaced, cancelled or expired, or its result was already accepted with different bytes. Check the job status. |
-| Submission reports active queue full | Wait for active jobs to finish or cancel one of your active jobs before retrying. |
-| Submission reports retained job history full | Delete your terminal jobs with `compute delete JOB`. If you have none, ask the operator to review retention with other owners; you cannot inspect or delete their history. |
+| Submission reports capacity reached | Wait for active jobs to finish or delete terminal history. Review retention with the operator. |
 | Unit repeatedly restarts | Check credentials, journal, disk space, and the unit memory ceiling. Keep raw logs private. |
