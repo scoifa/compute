@@ -47,6 +47,7 @@ run_compute() { compute --url "$origin" --ca "$ca_file" --token "$submitter_file
 run_compute submit --width 1024 --height 768 --iterations 2048 --rows 32
 run_compute jobs
 run_compute status "$job_id"
+run_compute watch --interval 1s "$job_id"
 run_compute download "$job_id" result.png
 ```
 
@@ -68,3 +69,18 @@ Use `cancel JOB` to stop an active job and `delete JOB` to remove a terminal job
 | Submission reports active queue full | Wait for active jobs to finish or cancel one of your active jobs before retrying. |
 | Submission reports retained job history full | Delete your terminal jobs with `compute delete JOB`. If you have none, ask the operator to review retention with other owners; you cannot inspect or delete their history. |
 | Unit repeatedly restarts | Check credentials, journal, disk space, and the unit memory ceiling. Keep raw logs private. |
+
+## Watch a submitted job
+
+`compute watch [--interval 1s] JOB` polls the owner-scoped status route and emits
+newline-delimited JSON events. A `progress` event contains the current job;
+unchanged observations are suppressed. `unavailable` means the latest poll
+failed, and contains only the retry delay, never a fabricated progress value.
+It retries transport failures, HTTP 429 and server errors up to three consecutive
+failures; a successful poll resets that limit and re-emits current progress.
+Other HTTP errors and invalid responses stop immediately. The interval must be
+100ms–1m. Put watch flags before the job ID.
+
+Completion exits successfully. Failed or cancelled jobs emit their final progress
+and exit with an error. Ctrl-C cancels polling and in-flight requests cleanly;
+it does not cancel the remote job. Use `compute cancel JOB` for that action.
