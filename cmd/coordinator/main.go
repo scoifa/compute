@@ -33,6 +33,7 @@ func run() error {
 	cert := flag.String("cert", "", "TLS certificate chain")
 	key := flag.String("key", "", "TLS private key file")
 	lease := flag.Duration("lease", 10*time.Second, "lease duration, 2–30s")
+	android := flag.Bool("experimental-android-arm64", false, "allow single-slot native Android ARM64 workers in a disposable prototype")
 	flag.Parse()
 	if flag.NArg() != 0 || *admin == "" || *cert == "" || *key == "" {
 		return fmt.Errorf("--admin-token, --cert and --key are required")
@@ -44,7 +45,11 @@ func run() error {
 	syscall.Umask(0077)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	db, err := store.Open(ctx, *dbPath, *lease)
+	var options []store.Option
+	if *android {
+		options = append(options, store.WithExperimentalAndroidARM64())
+	}
+	db, err := store.Open(ctx, *dbPath, *lease, options...)
 	if err != nil {
 		return err
 	}

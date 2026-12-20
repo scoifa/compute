@@ -29,6 +29,9 @@ jobs:
             go test -race -covermode=atomic -coverprofile="$RUNNER_TEMP/coverage/go.out" ./...
             mkdir -p "$RUNNER_TEMP/arm64"
             CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/arm64/" ./cmd/...
+            mkdir -p "$RUNNER_TEMP/android-arm64"
+            CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/android-arm64/worker" ./cmd/worker
+            CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/android-arm64/compute" ./cmd/compute
           CHECK
       - name: Verify packaging and rehearse the distributed job
         run: |

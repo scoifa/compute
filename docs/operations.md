@@ -4,6 +4,8 @@
 
 On Linux, use `nix develop` and `nix build`, then use the three binaries in `result/bin`. Alternatively use `go build -o bin/ ./cmd/...` with Go 1.26. The [process rehearsal](../integration/run.py) shows certificate generation, worker enrollment, job submission, recovery, and local comparison using synthetic data and loopback.
 
+For a foreground-only, opt-in Android ARM64 experiment, see the [Termux prototype](android-termux.md). Android device execution is unverified and the default coordinator remains Linux-only.
+
 ## Deploy an approved coordinator
 
 For node-01, prepare the deployment in its private NixOS flake. Keep the existing Discord service independent. Review available memory and storage, and use a permitted compute network ingress. The default listener is loopback. A remote trial requires an authorized HTTPS route and firewall configuration with no path from volunteer devices to SSH, administrative routes beyond credential scope, or the Kubernetes API. Validate current node health before activation. The following configuration uses example file paths.

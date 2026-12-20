@@ -34,7 +34,11 @@ type Work struct {
 
 func (s *Store) Sync(ctx context.Context, id string, h Heartbeat) (Work, error) {
 	out := Work{LeaseMillis: s.lease.Milliseconds()}
-	if h.OS != "linux" || (h.Arch != "amd64" && h.Arch != "arm64") ||
+	supported := h.OS == "linux" && (h.Arch == "amd64" || h.Arch == "arm64")
+	if s.androidARM64 && h.OS == "android" && h.Arch == "arm64" && h.Slots == 1 {
+		supported = true
+	}
+	if !supported ||
 		h.Slots < 1 || h.Slots > MaxSlots || h.MemoryMiB < work.TaskMemoryMiB*h.Slots || h.MemoryMiB > 1024*1024 || len(h.Active) > MaxSlots {
 		return out, ErrInput
 	}
