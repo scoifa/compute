@@ -76,6 +76,8 @@ type Options struct {
 	Slots     int
 	MemoryMiB int
 	Poll      time.Duration
+	Schedule  *DailySchedule
+	now       func() time.Time
 }
 
 type completed struct {
@@ -109,7 +111,11 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 	rt, stop := context.WithCancel(ctx)
 	defer stop()
 	g := &gate{}
-	g.update(rt, !Paused(opt.State))
+	if opt.now == nil {
+		opt.now = time.Now
+	}
+	available := func() bool { return !Paused(opt.State) && (opt.Schedule == nil || opt.Schedule.Allows(opt.now())) }
+	g.update(rt, available())
 	var watchers sync.WaitGroup
 	watchers.Go(func() {
 		t := time.NewTicker(75 * time.Millisecond)
@@ -120,7 +126,7 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 			case <-rt.Done():
 				return
 			case <-t.C:
-				g.update(rt, !Paused(opt.State))
+				g.update(rt, available())
 			}
 		}
 	})
@@ -149,7 +155,7 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 	h := store.Heartbeat{OS: runtime.GOOS, Arch: runtime.GOARCH, Slots: opt.Slots, MemoryMiB: opt.MemoryMiB}
 
 	syncWork := func() error {
-		h.Available = g.current() != nil && !Paused(opt.State)
+		h.Available = g.current() != nil && available()
 		h.Active = nil
 		for id, t := range tasks {
 			if t.ctx.Err() != nil {
@@ -194,7 +200,7 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 		}
 		for _, a := range reply.Assignments {
 			local := g.current()
-			if local == nil || Paused(opt.State) {
+			if local == nil || !available() {
 				break
 			}
 			if len(a.Attempt) != 26 || tasks[a.Attempt] != nil || len(tasks) >= opt.Slots {
@@ -222,7 +228,7 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 		}
 		// Bound network work between heartbeats even when many tiles finish together.
 		for id, task := range tasks {
-			if task.pending == nil || Paused(opt.State) {
+			if task.pending == nil || !available() {
 				continue
 			}
 			if err := send(c, task.ctx, id, task.pending); terminal(err) {
@@ -255,7 +261,7 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 			if t == nil {
 				continue
 			}
-			if result.err != nil || t.ctx.Err() != nil || Paused(opt.State) {
+			if result.err != nil || t.ctx.Err() != nil || !available() {
 				clear(result.attempt)
 				continue
 			}

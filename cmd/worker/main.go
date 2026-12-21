@@ -31,11 +31,14 @@ func run() error {
 	cpu := flag.Int("cpu", 1, "maximum CPU parallelism in cores")
 	concurrent := flag.Int("concurrency", 1, "maximum active tiles")
 	memory := flag.Int("memory", 64, "built-in workload memory budget in MiB")
-	policy := flag.String("policy", "manual", "availability policy (manual)")
+	policy := flag.String("policy", "manual", "availability policy (manual or schedule)")
+	window := flag.String("schedule", "", "daily availability window, HH:MM-HH:MM")
+	zone := flag.String("schedule-zone", "UTC", "IANA timezone for the daily schedule")
 	poll := flag.Duration("poll", 500*time.Millisecond, "heartbeat interval, 100ms–1s")
 	flag.Parse()
-	if *policy != "manual" {
-		return fmt.Errorf("unsupported availability policy %q", *policy)
+	schedule, err := availabilitySchedule(*policy, *window, *zone)
+	if err != nil {
+		return err
 	}
 	if flag.NArg() != 0 || *cpu < 1 || *cpu > runtime.GOMAXPROCS(0) || *concurrent < 1 ||
 		*concurrent > *cpu || *concurrent > 16 || *memory < 32**concurrent || *memory > 1024*1024 || *tokenFile == "" {
@@ -54,6 +57,20 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	slog.Info("worker starting", "cpu", *cpu, "concurrency", *concurrent, "memory_budget_mib", *memory)
-	return worker.Run(ctx, c, worker.Options{State: *state, Slots: *concurrent, MemoryMiB: *memory, Poll: *poll})
+	slog.Info("worker starting", "cpu", *cpu, "concurrency", *concurrent, "memory_budget_mib", *memory, "policy", *policy)
+	return worker.Run(ctx, c, worker.Options{State: *state, Slots: *concurrent, MemoryMiB: *memory, Poll: *poll, Schedule: schedule})
+}
+
+func availabilitySchedule(policy, window, zone string) (*worker.DailySchedule, error) {
+	switch policy {
+	case "manual":
+		if window != "" || zone != "UTC" {
+			return nil, fmt.Errorf("schedule flags require --policy schedule")
+		}
+		return nil, nil
+	case "schedule":
+		return worker.ParseDailySchedule(window, zone)
+	default:
+		return nil, fmt.Errorf("unsupported availability policy %q", policy)
+	}
 }

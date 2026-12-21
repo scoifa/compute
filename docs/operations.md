@@ -36,7 +36,7 @@ compute worker pause "$worker_state"
 compute worker resume "$worker_state"
 ```
 
-A participant can stop the process or service at any time. Pause is offline-capable and persists across restart. Remove only the worker's local state and credential when uninstalling, and ask the operator to revoke the enrollment. The worker opt-in is starting the process or explicitly enabling the NixOS unit. No hidden auto-enrollment occurs.
+A participant can stop the process or service at any time. For an opt-in daily working window, see [worker schedules](worker-schedules.md). Pause is offline-capable and persists across restart. Remove only the worker's local state and credential when uninstalling, and ask the operator to revoke the enrollment. The worker opt-in is starting the process or explicitly enabling the NixOS unit. No hidden auto-enrollment occurs.
 
 For hard unit limits, import the same NixOS module on a commissioned worker and set `services.scoifa-compute.worker` with `enable = true`, `url`, `tokenFile`, optional `caFile`, `cpu`, `concurrency`, and `memoryMiB`. The service is `scoifa-worker` and its control directory is `/var/lib/scoifa-worker`. Service control requires permissions on that machine. Standalone learners can start and stop their own process directly.
 
