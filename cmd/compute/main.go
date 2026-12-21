@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path"
 	"syscall"
+	"time"
 
 	"github.com/scoifa/compute/internal/api"
 	"github.com/scoifa/compute/internal/store"
@@ -27,6 +28,7 @@ const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
   submit [--width N --height N --iterations N --rows N]
   jobs
   status JOB
+  watch [--interval 1s] JOB        stream JSON progress until terminal or Ctrl-C
   cancel JOB
   delete JOB                       remove terminal job history and result
   download JOB FILE                write a new PNG file
@@ -38,7 +40,7 @@ func main() {
 	syscall.Umask(0077)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -72,6 +74,19 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		default:
 			return fmt.Errorf("unknown worker control")
 		}
+	}
+	watchInterval := time.Second
+	if command == "watch" {
+		f := flag.NewFlagSet("watch", flag.ContinueOnError)
+		f.SetOutput(out)
+		f.DurationVar(&watchInterval, "interval", time.Second, "poll interval, 100ms–1m")
+		if err := f.Parse(rest); err != nil {
+			return err
+		}
+		if watchInterval < 100*time.Millisecond || watchInterval > time.Minute {
+			return fmt.Errorf("watch interval must be 100ms–1m")
+		}
+		rest = f.Args()
 	}
 	var spec work.Spec
 	if command == "submit" || command == "local" {
@@ -113,7 +128,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	call := func(method, p string, in, v any) error { return c.Call(ctx, method, p, in, v) }
-	count := map[string]int{"issue": 1, "revoke": 1, "nodes": 0, "metrics": 0, "submit": 0, "jobs": 0, "status": 1, "cancel": 1, "delete": 1, "download": 2}
+	count := map[string]int{"issue": 1, "revoke": 1, "nodes": 0, "metrics": 0, "submit": 0, "jobs": 0, "status": 1, "watch": 1, "cancel": 1, "delete": 1, "download": 2}
 	n, ok := count[command]
 	if !ok || len(rest) != n {
 		return fmt.Errorf("invalid command or arguments; use compute --help")
@@ -149,6 +164,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		method, endpoint, body, result = http.MethodPost, "/v1/jobs", spec, &map[string]string{}
 	case "status":
 		endpoint, result = job, &store.Job{}
+	case "watch":
+		return watchJob(ctx, c, job, rest[0], watchInterval, out)
 	case "cancel":
 		return call(http.MethodPost, job+"/cancel", nil, nil)
 	case "delete":
