@@ -108,13 +108,22 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("worker state already in use: %w", err)
 	}
+	if err := ClearStop(opt.State); err != nil {
+		return err
+	}
 	rt, stop := context.WithCancel(ctx)
 	defer stop()
+	policyName := "manual"
+	if opt.Schedule != nil {
+		policyName = "schedule"
+	}
 	g := &gate{}
 	if opt.now == nil {
 		opt.now = time.Now
 	}
-	available := func() bool { return !Paused(opt.State) && (opt.Schedule == nil || opt.Schedule.Allows(opt.now())) }
+	available := func() bool {
+		return !Paused(opt.State) && !Stopped(opt.State) && (opt.Schedule == nil || opt.Schedule.Allows(opt.now()))
+	}
 	g.update(rt, available())
 	var watchers sync.WaitGroup
 	watchers.Go(func() {
@@ -126,6 +135,10 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 			case <-rt.Done():
 				return
 			case <-t.C:
+				if Stopped(opt.State) {
+					stop()
+					return
+				}
 				g.update(rt, available())
 			}
 		}
@@ -236,6 +249,20 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 			}
 			break
 		}
+		currentTask := ""
+		if len(tasks) > 0 {
+			currentTask = work.Kind
+		}
+		_ = WriteStatus(opt.State, Status{
+			Available:   h.Available,
+			Paused:      Paused(opt.State),
+			Stopped:     Stopped(opt.State),
+			Policy:      policyName,
+			Slots:       opt.Slots,
+			MemoryMiB:   opt.MemoryMiB,
+			ActiveTasks: len(tasks),
+			CurrentTask: currentTask,
+		})
 		return nil
 	}
 	if err := syncWork(); err != nil {
@@ -243,9 +270,17 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 	}
 	for {
 		select {
-		case <-ctx.Done():
+		case <-rt.Done():
 			g.update(rt, false)
 			discard()
+			_ = WriteStatus(opt.State, Status{
+				Available: false,
+				Paused:    Paused(opt.State),
+				Stopped:   true,
+				Policy:    policyName,
+				Slots:     opt.Slots,
+				MemoryMiB: opt.MemoryMiB,
+			})
 			grace, cancel := context.WithTimeout(context.Background(), time.Second)
 			h.Available = false
 			h.Active = nil
