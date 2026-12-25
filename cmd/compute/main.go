@@ -166,7 +166,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			IdleTimeout:       15 * time.Second,
 			MaxHeaderBytes:    8192,
 		}
-		fmt.Fprintf(out, "http://%s/\n", listener.Addr().String())
+		tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+		if ok && tcpAddr.IP.To4() != nil {
+			fmt.Fprintf(out, "http://127.0.0.1:%d/\n", tcpAddr.Port)
+		} else if ok {
+			fmt.Fprintf(out, "http://[::1]:%d/\n", tcpAddr.Port)
+		} else {
+			fmt.Fprintf(out, "http://localhost/\n")
+		}
 		done := make(chan error, 1)
 		go func() { done <- srv.Serve(listener) }()
 		select {
