@@ -39,3 +39,37 @@ func TestRejectCapacityBeforeOpeningWorkerState(t *testing.T) {
 		t.Fatal("accepted an inadequate local memory limit")
 	}
 }
+
+func TestLocalStatusSnapshotAndStopMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteStatus(dir, Status{
+		Available:   true,
+		Policy:      "manual",
+		Slots:       2,
+		MemoryMiB:   128,
+		ActiveTasks: 1,
+		CurrentTask: "mandelbrot-v1",
+	}); err != nil {
+		t.Fatalf("WriteStatus: %v", err)
+	}
+	if err := RequestStop(dir); err != nil {
+		t.Fatalf("RequestStop: %v", err)
+	}
+	got, err := ReadStatus(dir)
+	if err != nil {
+		t.Fatalf("ReadStatus: %v", err)
+	}
+	if !got.Stopped || got.Available || got.Slots != 2 || got.MemoryMiB != 128 || got.CurrentTask != "mandelbrot-v1" {
+		t.Fatalf("unexpected status after stop: %+v", got)
+	}
+	if err := ClearStop(dir); err != nil {
+		t.Fatalf("ClearStop: %v", err)
+	}
+	got, err = ReadStatus(dir)
+	if err != nil {
+		t.Fatalf("ReadStatus after ClearStop: %v", err)
+	}
+	if got.Stopped || !got.Available {
+		t.Fatalf("expected stop cleared and available restored: %+v", got)
+	}
+}

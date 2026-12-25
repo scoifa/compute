@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/scoifa/compute/internal/api"
 	"github.com/scoifa/compute/internal/gpu"
+	"github.com/scoifa/compute/internal/panel"
 	"github.com/scoifa/compute/internal/store"
 	"github.com/scoifa/compute/internal/work"
 	"github.com/scoifa/compute/internal/worker"
@@ -34,8 +36,9 @@ const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
   delete JOB                       remove terminal job history and result
   download JOB FILE                write a new PNG file
   local [--width N --height N --iterations N --rows N] FILE
-  worker pause|resume|status STATE_DIRECTORY
+  worker pause|resume|stop|status STATE_DIRECTORY
   gpu [--nvidia-fixture FILE] [--amd-fixture FILE]   read-only GPU capability report (disabled by default)
+  panel --state STATE_DIRECTORY [--listen 127.0.0.1:0] [--fixture FILE]
 `
 
 func main() {
@@ -66,13 +69,21 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	emit := func(v any) error { e := json.NewEncoder(out); e.SetIndent("", "  "); return e.Encode(v) }
 	if command == "worker" {
 		if len(rest) != 2 {
-			return fmt.Errorf("use compute worker pause|resume|status STATE_DIRECTORY")
+			return fmt.Errorf("use compute worker pause|resume|stop|status STATE_DIRECTORY")
 		}
 		switch rest[0] {
-		case "pause", "resume":
-			return worker.SetPaused(rest[1], rest[0] == "pause")
+		case "pause":
+			return worker.SetPaused(rest[1], true)
+		case "resume":
+			return errors.Join(worker.ClearStop(rest[1]), worker.SetPaused(rest[1], false))
+		case "stop":
+			return worker.RequestStop(rest[1])
 		case "status":
-			return emit(map[string]bool{"paused": worker.Paused(rest[1])})
+			status, err := worker.ReadStatus(rest[1])
+			if err != nil {
+				return err
+			}
+			return emit(status)
 		default:
 			return fmt.Errorf("unknown worker control")
 		}
@@ -110,6 +121,69 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		return emit(report)
+	}
+	if command == "panel" {
+		f := flag.NewFlagSet("panel", flag.ContinueOnError)
+		f.SetOutput(out)
+		stateDir := f.String("state", "", "private local worker state directory")
+		listen := f.String("listen", "127.0.0.1:0", "loopback listen address")
+		fixturePath := f.String("fixture", "", "optional JSON status fixture file")
+		if err := f.Parse(rest); err != nil {
+			return err
+		}
+		if f.NArg() != 0 || *stateDir == "" {
+			return fmt.Errorf("use compute panel --state STATE_DIRECTORY [--listen 127.0.0.1:0] [--fixture FILE]")
+		}
+		if err := panel.ValidateLoopbackAddress(*listen); err != nil {
+			return err
+		}
+		var fixture *worker.Status
+		if *fixturePath != "" {
+			raw, err := os.ReadFile(*fixturePath)
+			if err != nil {
+				return err
+			}
+			var parsed worker.Status
+			if err := json.Unmarshal(raw, &parsed); err != nil {
+				return fmt.Errorf("parse --fixture: %w", err)
+			}
+			fixture = &parsed
+		}
+		handler, err := panel.NewHandler(panel.Options{StateDir: *stateDir, Fixture: fixture})
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp", *listen)
+		if err != nil {
+			return err
+		}
+		defer listener.Close()
+		srv := &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: 3 * time.Second,
+			ReadTimeout:       5 * time.Second,
+			WriteTimeout:      5 * time.Second,
+			IdleTimeout:       15 * time.Second,
+			MaxHeaderBytes:    8192,
+		}
+		fmt.Fprintf(out, "http://%s/\n", listener.Addr().String())
+		done := make(chan error, 1)
+		go func() { done <- srv.Serve(listener) }()
+		select {
+		case err := <-done:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			err := srv.Shutdown(shutdown)
+			cancel()
+			if err != nil {
+				_ = srv.Close()
+			}
+			return err
+		}
 	}
 	watchInterval := time.Second
 	if command == "watch" {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/scoifa/compute/internal/gpu"
 	"github.com/scoifa/compute/internal/store"
 	"github.com/scoifa/compute/internal/work"
+	"github.com/scoifa/compute/internal/worker"
 )
 
 func TestSubmitCLIReportsDistinctCapacityErrorsWithoutPartialOutput(t *testing.T) {
@@ -103,5 +105,38 @@ func TestGPUCLIFixtureReportStaysDisabledAndRedacted(t *testing.T) {
 	}
 	if report.Enabled || len(report.Devices) != 2 || !report.Devices[0].Schedulable || !report.Devices[1].Schedulable {
 		t.Fatalf("unexpected GPU report: %+v", report)
+	}
+}
+
+func TestWorkerStopAndPanelLoopbackGuard(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"worker", "stop", dir}, &out); err != nil {
+		t.Fatalf("worker stop: %v", err)
+	}
+	if err := run(t.Context(), []string{"worker", "status", dir}, &out); err != nil {
+		t.Fatalf("worker status: %v", err)
+	}
+	var status worker.Status
+	if err := json.Unmarshal(out.Bytes(), &status); err != nil {
+		t.Fatalf("worker status JSON: %v", err)
+	}
+	if !status.Stopped {
+		t.Fatalf("expected stopped=true, got %+v", status)
+	}
+
+	out.Reset()
+	if err := run(t.Context(), []string{"panel", "--state", dir, "--listen", "0.0.0.0:8787"}, &out); err == nil {
+		t.Fatal("panel accepted non-loopback listen address")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, []string{"panel", "--state", dir, "--listen", "127.0.0.1:0"}, io.Discard)
+	}()
+	cancel()
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("panel clean shutdown failed: %v", err)
 	}
 }
