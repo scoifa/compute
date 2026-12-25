@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/scoifa/compute/internal/api"
+	"github.com/scoifa/compute/internal/gpu"
 	"github.com/scoifa/compute/internal/store"
 	"github.com/scoifa/compute/internal/work"
 )
@@ -75,5 +77,31 @@ func TestSubmitCLIReportsDistinctCapacityErrorsWithoutPartialOutput(t *testing.T
 				t.Fatalf("caller sees another submitter's jobs: %+v, %v", jobs, err)
 			}
 		})
+	}
+}
+
+func TestGPUCLIFixtureReportStaysDisabledAndRedacted(t *testing.T) {
+	dir := t.TempDir()
+	nvidiaPath := filepath.Join(dir, "nvidia.csv")
+	amdPath := filepath.Join(dir, "amd.json")
+	if err := os.WriteFile(nvidiaPath, []byte("NVIDIA RTX 4000 Ada, 8.9, 550.90.07, 20480, 19800\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(amdPath, []byte(`{"gpu_data":[{"asic":{"market_name":"AMD Radeon RX 7800 XT","target_graphics_version":"gfx1101","serial":"PRIVATE-SN"},"driver":{"version":"6.8.5"},"vram":{"size":{"value":16,"unit":"GB"}}}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"gpu", "--nvidia-fixture", nvidiaPath, "--amd-fixture", amdPath}, &out); err != nil {
+		t.Fatalf("compute gpu failed: %v", err)
+	}
+	if strings.Contains(out.String(), "PRIVATE-SN") {
+		t.Fatalf("CLI leaked hardware serial: %s", out.String())
+	}
+	var report gpu.Report
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if report.Enabled || len(report.Devices) != 2 || !report.Devices[0].Schedulable || !report.Devices[1].Schedulable {
+		t.Fatalf("unexpected GPU report: %+v", report)
 	}
 }

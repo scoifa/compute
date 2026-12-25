@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/scoifa/compute/internal/api"
+	"github.com/scoifa/compute/internal/gpu"
 	"github.com/scoifa/compute/internal/store"
 	"github.com/scoifa/compute/internal/work"
 	"github.com/scoifa/compute/internal/worker"
@@ -34,6 +35,7 @@ const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
   download JOB FILE                write a new PNG file
   local [--width N --height N --iterations N --rows N] FILE
   worker pause|resume|status STATE_DIRECTORY
+  gpu [--nvidia-fixture FILE] [--amd-fixture FILE]   read-only GPU capability report (disabled by default)
 `
 
 func main() {
@@ -74,6 +76,40 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		default:
 			return fmt.Errorf("unknown worker control")
 		}
+	}
+	if command == "gpu" {
+		f := flag.NewFlagSet("gpu", flag.ContinueOnError)
+		f.SetOutput(out)
+		nvidiaFixture := f.String("nvidia-fixture", "", "synthetic nvidia-smi CSV fixture file")
+		amdFixture := f.String("amd-fixture", "", "synthetic amd-smi JSON fixture file")
+		if err := f.Parse(rest); err != nil {
+			return err
+		}
+		if f.NArg() != 0 {
+			return fmt.Errorf("gpu accepts no positional arguments")
+		}
+		opt := gpu.ProbeOptions{Live: *nvidiaFixture == "" && *amdFixture == ""}
+		if *nvidiaFixture != "" {
+			file, err := os.Open(*nvidiaFixture)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			opt.NVIDIAFixture = file
+		}
+		if *amdFixture != "" {
+			file, err := os.Open(*amdFixture)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			opt.AMDFixture = file
+		}
+		report, err := gpu.Inspect(ctx, opt)
+		if err != nil {
+			return err
+		}
+		return emit(report)
 	}
 	watchInterval := time.Second
 	if command == "watch" {

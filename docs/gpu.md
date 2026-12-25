@@ -4,6 +4,8 @@ SCOIFA Compute currently executes the built-in CPU Mandelbrot workload. GPU disc
 
 ## Capability and allocation model
 
+Use `compute gpu` to emit a read-only JSON capability report without granting device access or enrolling a GPU pool. The report always sets `"enabled": false`, assigns worker-local opaque IDs (`gpu-0`, `gpu-1`, ...), omits hardware serial numbers, GUIDs, and PCI addresses, and marks unknown or unsupported architectures as `"schedulable": false`. Synthetic fixtures can be exercised offline with `--nvidia-fixture FILE` and `--amd-fixture FILE`.
+
 Make GPU sharing opt-in independently of CPU participation. Inventory should report the vendor, model family, architecture such as CUDA compute capability or a ROCm target, compatible runtime and driver, usable VRAM per device, and availability. Use a worker-local opaque identifier for matching and avoid forwarding hardware serial numbers. Treat reported capabilities as advisory and recheck the selected device on the worker before each attempt.
 
 Start with one reviewed workload per allocated device. A reviewed job type should declare the runtime, minimum VRAM per device, supported GPU architectures, expected data and output sizes, and a bounded execution window. A worker allocates only an enabled device that satisfies each requirement. VRAM is constrained per device, and aggregate inventory is for reporting. Kernel interruption time and memory release must be measured on each supported host and runtime combination.
