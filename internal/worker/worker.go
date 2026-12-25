@@ -77,6 +77,7 @@ type Options struct {
 	MemoryMiB int
 	Poll      time.Duration
 	Schedule  *DailySchedule
+	Host      *HostPolicy
 	now       func() time.Time
 }
 
@@ -96,6 +97,9 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 	if opt.Slots < 1 || opt.Slots > store.MaxSlots || opt.Slots > runtime.GOMAXPROCS(0) ||
 		opt.MemoryMiB < opt.Slots*work.TaskMemoryMiB || opt.MemoryMiB > 1024*1024 || opt.Poll < 100*time.Millisecond || opt.Poll > time.Second {
 		return fmt.Errorf("unsupported worker capacity or poll interval")
+	}
+	if err := opt.Host.Validate(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(opt.State, 0700); err != nil {
 		return err
@@ -122,7 +126,9 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 		opt.now = time.Now
 	}
 	available := func() bool {
-		return !Paused(opt.State) && !Stopped(opt.State) && (opt.Schedule == nil || opt.Schedule.Allows(opt.now()))
+		return !Paused(opt.State) && !Stopped(opt.State) &&
+			(opt.Schedule == nil || opt.Schedule.Allows(opt.now())) &&
+			(opt.Host == nil || opt.Host.Allows())
 	}
 	g.update(rt, available())
 	var watchers sync.WaitGroup
