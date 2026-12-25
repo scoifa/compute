@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: scoifa-compute-trusted
+  labels:
+    app.kubernetes.io/part-of: scoifa-compute
+    scoifa.org/pool: trusted-k3s
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
