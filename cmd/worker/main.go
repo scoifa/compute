@@ -34,10 +34,16 @@ func run() error {
 	policy := flag.String("policy", "manual", "availability policy (manual or schedule)")
 	window := flag.String("schedule", "", "daily availability window, HH:MM-HH:MM")
 	zone := flag.String("schedule-zone", "UTC", "IANA timezone for the daily schedule")
+	requireAC := flag.Bool("require-ac", false, "detach automatically when AC power is unplugged (fails closed if unreadable)")
+	maxTempC := flag.Int("max-temp-c", 0, "detach automatically above this CPU temperature in Celsius (0=disabled, 40-95)")
 	poll := flag.Duration("poll", 500*time.Millisecond, "heartbeat interval, 100ms–1s")
 	flag.Parse()
 	schedule, err := availabilitySchedule(*policy, *window, *zone)
 	if err != nil {
+		return err
+	}
+	hostPolicy := &worker.HostPolicy{RequireAC: *requireAC, MaxTempC: *maxTempC}
+	if err := hostPolicy.Validate(); err != nil {
 		return err
 	}
 	if flag.NArg() != 0 || *cpu < 1 || *cpu > runtime.GOMAXPROCS(0) || *concurrent < 1 ||
@@ -57,8 +63,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	slog.Info("worker starting", "cpu", *cpu, "concurrency", *concurrent, "memory_budget_mib", *memory, "policy", *policy)
-	return worker.Run(ctx, c, worker.Options{State: *state, Slots: *concurrent, MemoryMiB: *memory, Poll: *poll, Schedule: schedule})
+	slog.Info("worker starting", "cpu", *cpu, "concurrency", *concurrent, "memory_budget_mib", *memory, "policy", *policy, "require_ac", *requireAC, "max_temp_c", *maxTempC)
+	return worker.Run(ctx, c, worker.Options{State: *state, Slots: *concurrent, MemoryMiB: *memory, Poll: *poll, Schedule: schedule, Host: hostPolicy})
 }
 
 func availabilitySchedule(policy, window, zone string) (*worker.DailySchedule, error) {
