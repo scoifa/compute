@@ -16,6 +16,7 @@ import (
 
 	"github.com/scoifa/compute/internal/api"
 	"github.com/scoifa/compute/internal/store"
+	"github.com/scoifa/compute/internal/worker"
 )
 
 func main() {
@@ -41,7 +42,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	syscall.Umask(0077)
+	worker.RestrictUmask()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	db, err := store.Open(ctx, *dbPath, *lease)

@@ -355,3 +355,30 @@ func TestSubmissionCapacityLimitsRemainDistinctAndOwnerScoped(t *testing.T) {
 		})
 	}
 }
+
+func TestWindowsWorkerSyncAcceptedAndUnsupportedOSRejected(t *testing.T) {
+	ctx := t.Context()
+	s, _, _ := testStore(t)
+	submitter, err := s.Issue(ctx, "submitter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	winWorker, err := s.Issue(ctx, "worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit(t, s, submitter.ID, 16)
+
+	workReply, err := s.Sync(ctx, winWorker.ID, Heartbeat{
+		OS: "windows", Arch: "amd64", Slots: 1, MemoryMiB: work.TaskMemoryMiB, Available: true,
+	})
+	if err != nil || len(workReply.Assignments) != 1 {
+		t.Fatalf("windows worker sync failed: reply=%+v err=%v", workReply, err)
+	}
+
+	if _, err := s.Sync(ctx, winWorker.ID, Heartbeat{
+		OS: "plan9", Arch: "amd64", Slots: 1, MemoryMiB: work.TaskMemoryMiB, Available: true,
+	}); !errors.Is(err, ErrInput) {
+		t.Fatalf("expected ErrInput for unsupported OS, got %v", err)
+	}
+}

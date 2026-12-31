@@ -42,7 +42,7 @@ const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
 `
 
 func main() {
-	syscall.Umask(0077)
+	worker.RestrictUmask()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) && !errors.Is(err, context.Canceled) {

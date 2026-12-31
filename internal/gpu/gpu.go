@@ -103,7 +103,7 @@ func Inspect(ctx context.Context, opt ProbeOptions) (Report, error) {
 			return report, fmt.Errorf("parse NVIDIA fixture: %w", err)
 		}
 		devices = append(devices, parsed...)
-	} else if opt.Live && runtime.GOOS == "linux" {
+	} else if opt.Live && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
 		if parsed, err := probeNVIDIA(ctx); err == nil {
 			devices = append(devices, parsed...)
 		}
