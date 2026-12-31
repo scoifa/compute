@@ -24,6 +24,9 @@ import (
 )
 
 const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
+  init [--url URL --ca PATH --token PATH --state DIR]  save local defaults (paths only, no secrets)
+  config                           show resolved coordinator URL and local paths
+  run [--cpu N --concurrency N --memory MiB ...]       run volunteer worker using saved config
   issue worker|submitter|reader    issue one credential (JSON, includes secret)
   revoke PRINCIPAL_ID
   nodes                            enrolled worker status (operators)
@@ -36,9 +39,9 @@ const usage = `compute [--url URL --ca PATH --token PATH] COMMAND
   delete JOB                       remove terminal job history and result
   download JOB FILE                write a new PNG file
   local [--width N --height N --iterations N --rows N] FILE
-  worker pause|resume|stop|status STATE_DIRECTORY
-  gpu [--nvidia-fixture FILE] [--amd-fixture FILE]   read-only GPU capability report (disabled by default)
-  panel --state STATE_DIRECTORY [--listen 127.0.0.1:0] [--fixture FILE]
+  worker pause|resume|stop|status [STATE_DIRECTORY]
+  gpu [--nvidia-fixture FILE] [--amd-fixture FILE]     read-only GPU capability report (disabled by default)
+  panel [--state DIR] [--listen 127.0.0.1:0] [--fixture FILE]
 `
 
 func main() {
@@ -54,32 +57,75 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("compute", flag.ContinueOnError)
 	flags.SetOutput(out)
 	flags.Usage = func() { fmt.Fprint(out, usage) }
-	base := flags.String("url", "https://localhost:8443", "HTTPS coordinator")
+	base := flags.String("url", defaultCoordinatorURL, "HTTPS coordinator")
 	ca := flags.String("ca", "", "CA certificate")
 	tokenFile := flags.String("token", "", "credential file")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	setFlags := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	args = flags.Args()
 	if len(args) == 0 {
 		flags.Usage()
 		return nil
 	}
+	cfg, err := resolveCLIConfig(*base, *ca, *tokenFile, "", setFlags)
+	if err != nil {
+		return err
+	}
 	command, rest := args[0], args[1:]
 	emit := func(v any) error { e := json.NewEncoder(out); e.SetIndent("", "  "); return e.Encode(v) }
+	if command == "init" {
+		f := flag.NewFlagSet("init", flag.ContinueOnError)
+		f.SetOutput(out)
+		initURL := f.String("url", cfg.URL, "HTTPS coordinator origin")
+		initCA := f.String("ca", cfg.CA, "CA certificate file path")
+		initToken := f.String("token", cfg.Token, "credential file path")
+		initState := f.String("state", cfg.State, "local worker state directory")
+		if err := f.Parse(rest); err != nil {
+			return err
+		}
+		if f.NArg() != 0 {
+			return fmt.Errorf("init accepts flags only")
+		}
+		savedPath, saved, err := saveCLIConfig(cliConfig{
+			URL:   *initURL,
+			CA:    *initCA,
+			Token: *initToken,
+			State: *initState,
+		})
+		if err != nil {
+			return err
+		}
+		return emit(map[string]any{"config_file": savedPath, "config": saved})
+	}
+	if command == "config" {
+		if len(rest) != 0 {
+			return fmt.Errorf("config accepts no arguments")
+		}
+		return emit(cfg)
+	}
+	if command == "run" {
+		return runEmbeddedWorker(ctx, cfg, rest, out)
+	}
 	if command == "worker" {
-		if len(rest) != 2 {
-			return fmt.Errorf("use compute worker pause|resume|stop|status STATE_DIRECTORY")
+		if len(rest) < 1 || len(rest) > 2 {
+			return fmt.Errorf("use compute worker pause|resume|stop|status [STATE_DIRECTORY]")
+		}
+		stateDir := cfg.State
+		if len(rest) == 2 {
+			stateDir = rest[1]
 		}
 		switch rest[0] {
 		case "pause":
-			return worker.SetPaused(rest[1], true)
+			return worker.SetPaused(stateDir, true)
 		case "resume":
-			return errors.Join(worker.ClearStop(rest[1]), worker.SetPaused(rest[1], false))
+			return errors.Join(worker.ClearStop(stateDir), worker.SetPaused(stateDir, false))
 		case "stop":
-			return worker.RequestStop(rest[1])
+			return worker.RequestStop(stateDir)
 		case "status":
-			status, err := worker.ReadStatus(rest[1])
+			status, err := worker.ReadStatus(stateDir)
 			if err != nil {
 				return err
 			}
@@ -125,14 +171,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if command == "panel" {
 		f := flag.NewFlagSet("panel", flag.ContinueOnError)
 		f.SetOutput(out)
-		stateDir := f.String("state", "", "private local worker state directory")
+		stateDir := f.String("state", cfg.State, "private local worker state directory")
 		listen := f.String("listen", "127.0.0.1:0", "loopback listen address")
 		fixturePath := f.String("fixture", "", "optional JSON status fixture file")
 		if err := f.Parse(rest); err != nil {
 			return err
 		}
 		if f.NArg() != 0 || *stateDir == "" {
-			return fmt.Errorf("use compute panel --state STATE_DIRECTORY [--listen 127.0.0.1:0] [--fixture FILE]")
+			return fmt.Errorf("use compute panel [--state STATE_DIRECTORY] [--listen 127.0.0.1:0] [--fixture FILE]")
 		}
 		if err := panel.ValidateLoopbackAddress(*listen); err != nil {
 			return err
@@ -236,11 +282,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return pngFile(rest[0], store.Result{Spec: spec, Pixels: pixels})
 		}
 	}
-	token, err := api.Token(*tokenFile)
+	token, err := api.Token(cfg.Token)
 	if err != nil {
 		return fmt.Errorf("read --token: %w", err)
 	}
-	c, err := api.NewClient(*base, token, *ca)
+	c, err := api.NewClient(cfg.URL, token, cfg.CA)
 	if err != nil {
 		return err
 	}
