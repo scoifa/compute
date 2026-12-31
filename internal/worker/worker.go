@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/scoifa/compute/internal/api"
@@ -104,14 +103,11 @@ func Run(ctx context.Context, c *api.Client, opt Options) error {
 	if err := os.MkdirAll(opt.State, 0700); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(opt.State, "worker.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	unlock, err := lockStateFile(filepath.Join(opt.State, "worker.lock"))
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("worker state already in use: %w", err)
-	}
+	defer unlock()
 	if err := ClearStop(opt.State); err != nil {
 		return err
 	}

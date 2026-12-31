@@ -50,7 +50,7 @@ func run() error {
 		*concurrent > *cpu || *concurrent > 16 || *memory < 32**concurrent || *memory > 1024*1024 || *tokenFile == "" {
 		return fmt.Errorf("invalid CPU, memory, concurrency or credential settings")
 	}
-	syscall.Umask(0077)
+	worker.RestrictUmask()
 	runtime.GOMAXPROCS(*cpu)
 	debug.SetMemoryLimit(int64(*memory) << 20)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
