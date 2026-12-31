@@ -20,6 +20,8 @@ The reader metrics response contains exactly `workers_available`, `jobs_active`,
 
 Each workload is a rectangular image split into aligned row intervals. Version 1 defines coordinates and iterations with signed fixed-point arithmetic for consistent pixel values across CPU architectures. A slot represents one CPU tile budget on Linux AMD64 or ARM64. Claims rotate between jobs by last dispatch sequence. The MVP has global active and retained job caps, with fairness per job. Per-student quotas are future policy.
 
+A disposable coordinator explicitly started with `--experimental-android-arm64` also accepts a native Android ARM64 worker with exactly one slot for the [unverified Termux prototype](android-termux.md). All other platform restrictions remain in place.
+
 ```text
 queued -> leased -> running -> completed
              |         |

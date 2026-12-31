@@ -48,12 +48,22 @@ type Credential struct {
 }
 
 type Store struct {
-	db    *sql.DB
-	lease time.Duration
-	now   func() time.Time
+	db           *sql.DB
+	lease        time.Duration
+	now          func() time.Time
+	androidARM64 bool
 }
 
-func Open(ctx context.Context, path string, lease time.Duration) (*Store, error) {
+// Option configures a store before it begins serving requests.
+type Option func(*Store)
+
+// WithExperimentalAndroidARM64 enables single-slot native Android ARM64 workers.
+// It is intended only for an explicitly approved, disposable prototype.
+func WithExperimentalAndroidARM64() Option {
+	return func(s *Store) { s.androidARM64 = true }
+}
+
+func Open(ctx context.Context, path string, lease time.Duration, options ...Option) (*Store, error) {
 	if lease < 2*time.Second || lease > 30*time.Second {
 		return nil, fmt.Errorf("lease must be 2–30 seconds")
 	}
@@ -68,6 +78,9 @@ func Open(ctx context.Context, path string, lease time.Duration) (*Store, error)
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, lease: lease, now: time.Now}
+	for _, option := range options {
+		option(s)
+	}
 	err = s.tx(ctx, func(t *sql.Tx) error {
 		var version int
 		if err := t.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
